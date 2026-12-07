@@ -7,6 +7,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -43,9 +46,23 @@ jobs:
       - name: Build Debug APK
         run: gradle assembleDebug --stacktrace
 
+      - name: Prepare named APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk Silent-Salah.apk
+
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Silent-Salah-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: Silent-Salah.apk
           if-no-files-found: error
+
+      - name: Publish GitHub Release with APK
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Silent Salah v1.0.${{ github.run_number }}
+          body: Automated build of Silent Salah Android APK.
+          files: Silent-Salah.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
