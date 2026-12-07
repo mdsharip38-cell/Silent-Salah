@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">Silent Salah</string>
+    <string name="notification_channel_silent_name">নামাজের সাইলেন্ট সতর্কতা</string>
+    <string name="notification_channel_silent_desc">নামাজের সময় সাইলেন্ট এবং নামাজ শেষে রিংটোন পুনরায় চালু হওয়ার নোটিফিকেশন</string>
+    <string name="nav_home">সময়সূচি</string>
+    <string name="nav_mosques">মসজিদ</string>
+    <string name="nav_settings">সেটিংস</string>
+</resources>
