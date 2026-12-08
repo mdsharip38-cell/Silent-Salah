@@ -174,13 +174,32 @@ fun MosquesScreen(
                                     color = MaterialTheme.colorScheme.onErrorContainer,
                                     textAlign = TextAlign.Center
                                 )
-                                Button(
-                                    onClick = { onLoadMosques(mosqueState.radiusMeters) },
-                                    modifier = Modifier.testTag("retry_mosques_button")
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Default.Refresh, contentDescription = null)
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(if (isBn) "আবার চেষ্টা করুন" else "Retry")
+                                    Button(
+                                        onClick = { onLoadMosques(mosqueState.radiusMeters) },
+                                        modifier = Modifier.testTag("retry_mosques_button")
+                                    ) {
+                                        Icon(Icons.Default.Refresh, contentDescription = null)
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(if (isBn) "আবার চেষ্টা করুন" else "Retry")
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            openNearbyMosquesInMaps(
+                                                context,
+                                                uiState.settings.location.latitude,
+                                                uiState.settings.location.longitude
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("error_open_maps_button")
+                                    ) {
+                                        Icon(Icons.Default.Directions, contentDescription = null)
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(if (isBn) "ম্যাপে দেখুন" else "Open Maps")
+                                    }
                                 }
                             }
                         }
@@ -392,6 +411,26 @@ private fun LocationHeaderCard(
                         .clickable(onClick = onOpenLocationPicker)
                         .padding(vertical = 8.dp, horizontal = 4.dp)
                         .testTag("mosques_change_city_link")
+                )
+            }
+
+            val ctx = LocalContext.current
+            OutlinedButton(
+                onClick = {
+                    openNearbyMosquesInMaps(ctx, loc.latitude, loc.longitude)
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("header_open_maps_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Directions,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = if (isBn) "Google Maps-এ কাছাকাছি মসজিদ দেখুন" else "View Nearby Mosques in Google Maps"
                 )
             }
         }
@@ -717,3 +756,19 @@ private fun MosqueItemCard(
         }
     }
 }
+
+private fun openNearbyMosquesInMaps(
+    context: android.content.Context,
+    latitude: Double,
+    longitude: Double
+) {
+    val geoUri = Uri.parse("geo:$latitude,$longitude?q=mosque")
+    val mapIntent = Intent(Intent.ACTION_VIEW, geoUri)
+    if (mapIntent.resolveActivity(context.packageManager) != null) {
+        context.startActivity(mapIntent)
+    } else {
+        val webUri = Uri.parse("https://www.google.com/maps/search/mosque/@$latitude,$longitude,15z")
+        context.startActivity(Intent(Intent.ACTION_VIEW, webUri))
+    }
+}
+

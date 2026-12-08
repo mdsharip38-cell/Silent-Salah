@@ -158,27 +158,6 @@ fun DashboardScreen(
                 )
             }
 
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp, start = 4.dp, end = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (isBn) "আজকের নামাজ ও সাইলেন্ট সূচি" else "Today's Prayer & Silent Schedule",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = if (isBn) "সম্পাদনা করতে ট্যাপ করুন" else "Tap to edit",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
             items(uiState.todaySchedules, key = { it.prayerType.id }) { schedule ->
                 val isActive = uiState.activeSilentSchedule?.prayerType == schedule.prayerType
                 val isNext = uiState.nextSilentSchedule?.prayerType == schedule.prayerType

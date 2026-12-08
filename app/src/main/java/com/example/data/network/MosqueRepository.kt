@@ -24,30 +24,76 @@ class MosqueRepository(
         radiusMeters: Int,
         isBengali: Boolean
     ): MosqueFetchResult = withContext(Dispatchers.IO) {
-        val query = """
-            [out:json][timeout:15];
+        // Fast Overpass query (nodes & ways only, capped at 50 elements to prevent gateway timeouts)
+        val overpassQuery = """
+            [out:json][timeout:12];
             (
               node["amenity"="place_of_worship"]["religion"="muslim"](around:$radiusMeters,$latitude,$longitude);
               way["amenity"="place_of_worship"]["religion"="muslim"](around:$radiusMeters,$latitude,$longitude);
-              relation["amenity"="place_of_worship"]["religion"="muslim"](around:$radiusMeters,$latitude,$longitude);
             );
-            out center tags;
+            out center tags 50;
         """.trimIndent()
 
-        val response = try {
-            api.queryNearbyMosques(OverpassClient.PRIMARY_URL, query)
-        } catch (_: Exception) {
+        // 1. Try Overpass mirrors
+        for (mirrorUrl in OverpassClient.OVERPASS_MIRRORS) {
             try {
-                api.queryNearbyMosques(OverpassClient.FALLBACK_URL, query)
-            } catch (e2: Exception) {
-                return@withContext MosqueFetchResult.Error(
-                    messageBn = "মসজিদের তথ্য আনা যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।",
-                    messageEn = "Could not load nearby mosques. Check your internet connection and retry."
-                )
+                val response = api.queryNearbyMosques(mirrorUrl, overpassQuery)
+                val parsed = parseOverpassElements(response.elements, latitude, longitude, isBengali)
+                if (parsed.isNotEmpty()) {
+                    return@withContext MosqueFetchResult.Success(parsed)
+                }
+            } catch (_: Exception) {
+                // Try next mirror
             }
         }
 
-        val mosques = response.elements.mapNotNull { el ->
+        // 2. Try Photon (Komoot OpenStreetMap search) fallback
+        try {
+            val photonMasjid = api.searchPhoton(query = "mosque", lat = latitude, lon = longitude, limit = 30)
+            val parsedPhoton = parsePhotonFeatures(
+                photonMasjid.features,
+                latitude,
+                longitude,
+                radiusMeters,
+                isBengali
+            )
+            if (parsedPhoton.isNotEmpty()) {
+                return@withContext MosqueFetchResult.Success(parsedPhoton)
+            }
+        } catch (_: Exception) {
+            // Try Nominatim
+        }
+
+        // 3. Try Nominatim bounding-box search fallback
+        try {
+            val deltaLat = radiusMeters / 111_000.0
+            val cosLat = cos(Math.toRadians(latitude)).coerceAtLeast(0.2)
+            val deltaLon = radiusMeters / (111_000.0 * cosLat)
+            val viewbox = "${longitude - deltaLon},${latitude + deltaLat},${longitude + deltaLon},${latitude - deltaLat}"
+            val nomResults = api.searchNominatim(viewbox = viewbox)
+            val parsedNom = parseNominatimPlaces(nomResults, latitude, longitude, radiusMeters, isBengali)
+            if (parsedNom.isNotEmpty()) {
+                return@withContext MosqueFetchResult.Success(parsedNom)
+            }
+            // If Nominatim succeeded with 0 places (empty area), return empty Success instead of network error
+            return@withContext MosqueFetchResult.Success(emptyList())
+        } catch (_: Exception) {
+            // All network endpoints failed
+        }
+
+        MosqueFetchResult.Error(
+            messageBn = "মসজিদের তথ্য আনা যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন অথবা নিচের বাটনে ম্যাপ অ্যাপ খুলুন।",
+            messageEn = "Could not load nearby mosques. Check your internet connection and retry, or open the Maps app below."
+        )
+    }
+
+    private fun parseOverpassElements(
+        elements: List<OverpassElement>,
+        userLat: Double,
+        userLon: Double,
+        isBengali: Boolean
+    ): List<MosquePlace> {
+        return elements.mapNotNull { el ->
             val mLat = el.lat ?: el.center?.lat ?: return@mapNotNull null
             val mLon = el.lon ?: el.center?.lon ?: return@mapNotNull null
             val tags = el.tags.orEmpty()
@@ -68,8 +114,8 @@ class MosqueRepository(
             ).distinct()
             val address = addressParts.joinToString(", ").takeIf { it.isNotBlank() }
 
-            val dist = haversineMeters(latitude, longitude, mLat, mLon)
-            val bearing = initialBearingDegrees(latitude, longitude, mLat, mLon)
+            val dist = haversineMeters(userLat, userLon, mLat, mLon)
+            val bearing = initialBearingDegrees(userLat, userLon, mLat, mLon)
 
             MosquePlace(
                 id = el.id,
@@ -82,8 +128,73 @@ class MosqueRepository(
             )
         }.distinctBy { "${it.name}_${it.distanceMeters.toInt() / 15}" }
             .sortedBy { it.distanceMeters }
+    }
 
-        MosqueFetchResult.Success(mosques)
+    private fun parsePhotonFeatures(
+        features: List<PhotonFeature>,
+        userLat: Double,
+        userLon: Double,
+        radiusMeters: Int,
+        isBengali: Boolean
+    ): List<MosquePlace> {
+        return features.mapIndexedNotNull { idx, f ->
+            val coords = f.geometry?.coordinates ?: return@mapIndexedNotNull null
+            if (coords.size < 2) return@mapIndexedNotNull null
+            val mLon = coords[0]
+            val mLat = coords[1]
+            val dist = haversineMeters(userLat, userLon, mLat, mLon)
+            if (dist > radiusMeters * 1.25) return@mapIndexedNotNull null
+
+            val props = f.properties
+            val name = props?.name?.takeIf { it.isNotBlank() }
+                ?: if (isBengali) "স্থানীয় মসজিদ" else "Local Mosque"
+            val address = listOfNotNull(props?.street, props?.district, props?.city)
+                .distinct()
+                .joinToString(", ")
+                .takeIf { it.isNotBlank() }
+
+            MosquePlace(
+                id = props?.osmId ?: (9_000_000L + idx),
+                name = name,
+                distanceMeters = dist,
+                bearingDegrees = initialBearingDegrees(userLat, userLon, mLat, mLon),
+                latitude = mLat,
+                longitude = mLon,
+                address = address
+            )
+        }.distinctBy { "${it.name}_${it.distanceMeters.toInt() / 15}" }
+            .sortedBy { it.distanceMeters }
+    }
+
+    private fun parseNominatimPlaces(
+        places: List<NominatimPlace>,
+        userLat: Double,
+        userLon: Double,
+        radiusMeters: Int,
+        isBengali: Boolean
+    ): List<MosquePlace> {
+        return places.mapNotNull { p ->
+            val mLat = p.lat.toDoubleOrNull() ?: return@mapNotNull null
+            val mLon = p.lon.toDoubleOrNull() ?: return@mapNotNull null
+            val dist = haversineMeters(userLat, userLon, mLat, mLon)
+            if (dist > radiusMeters * 1.25) return@mapNotNull null
+
+            val name = p.name?.takeIf { it.isNotBlank() }
+                ?: p.displayName?.substringBefore(",")?.trim()?.takeIf { it.isNotBlank() }
+                ?: if (isBengali) "স্থানীয় মসজিদ" else "Local Mosque"
+            val address = p.displayName?.substringAfter(",", "")?.trim()?.takeIf { it.isNotBlank() }
+
+            MosquePlace(
+                id = p.placeId,
+                name = name,
+                distanceMeters = dist,
+                bearingDegrees = initialBearingDegrees(userLat, userLon, mLat, mLon),
+                latitude = mLat,
+                longitude = mLon,
+                address = address
+            )
+        }.distinctBy { "${it.name}_${it.distanceMeters.toInt() / 15}" }
+            .sortedBy { it.distanceMeters }
     }
 
     companion object {

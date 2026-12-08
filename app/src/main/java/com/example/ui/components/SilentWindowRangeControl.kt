@@ -1,8 +1,11 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -25,6 +27,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,6 +36,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -40,6 +45,14 @@ import com.example.domain.model.PrayerRule
 import com.example.domain.model.SilentModeTarget
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.util.Formatters
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+private enum class TimelineDragTarget {
+    START,
+    END,
+    MOVE_WINDOW
+}
 
 @Composable
 fun SilentWindowRangeControl(
@@ -68,26 +81,41 @@ fun SilentWindowRangeControl(
     val endFraction = ((delayMin + durationMin).toFloat() / waqtSpanMinutes.toFloat())
         .coerceIn((startFraction + 0.04f).coerceAtMost(1f), 1f)
 
+    val latestRule by rememberUpdatedState(rule)
+    val latestDelay by rememberUpdatedState(delayMin)
+    val latestDuration by rememberUpdatedState(durationMin)
+    val latestSpan by rememberUpdatedState(waqtSpanMinutes)
+    val latestIsJumuah by rememberUpdatedState(schedule.isJumuah)
+    val latestOnUpdateRule by rememberUpdatedState(onUpdateRule)
+    val latestOnUpdateJumuah by rememberUpdatedState(onUpdateJumuahDuration)
+
+    val commitRange: (Int, Int) -> Unit = { newDelay, newDuration ->
+        val safeDelay = newDelay.coerceIn(0, (latestSpan - 5).coerceAtLeast(0))
+        val safeDuration = newDuration.coerceIn(5, (latestSpan - safeDelay).coerceAtLeast(5))
+        if (latestIsJumuah) {
+            latestOnUpdateRule(latestRule.copy(delayAfterWaqtMinutes = safeDelay))
+            latestOnUpdateJumuah(safeDuration)
+        } else {
+            latestOnUpdateRule(
+                latestRule.copy(
+                    delayAfterWaqtMinutes = safeDelay,
+                    durationMinutes = safeDuration
+                )
+            )
+        }
+    }
+
     val adjustStartBy: (Int) -> Unit = { deltaMin ->
         val newDelay = (delayMin + deltaMin).coerceIn(0, (delayMin + durationMin - 5).coerceAtLeast(0))
         val appliedDelta = newDelay - delayMin
         val newDuration = (durationMin - appliedDelta).coerceAtLeast(5)
-        if (schedule.isJumuah) {
-            onUpdateRule(rule.copy(delayAfterWaqtMinutes = newDelay))
-            onUpdateJumuahDuration(newDuration)
-        } else {
-            onUpdateRule(rule.copy(delayAfterWaqtMinutes = newDelay, durationMinutes = newDuration))
-        }
+        commitRange(newDelay, newDuration)
     }
 
     val adjustEndBy: (Int) -> Unit = { deltaMin ->
         val maxDuration = (waqtSpanMinutes - delayMin).coerceAtLeast(5)
         val newDuration = (durationMin + deltaMin).coerceIn(5, maxDuration)
-        if (schedule.isJumuah) {
-            onUpdateJumuahDuration(newDuration)
-        } else {
-            onUpdateRule(rule.copy(durationMinutes = newDuration))
-        }
+        commitRange(delayMin, newDuration)
     }
 
     val activeColor = MaterialTheme.colorScheme.primary
@@ -166,18 +194,106 @@ fun SilentWindowRangeControl(
             )
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
-        // Visual dotted Waqt timeline with vertical markers and highlighted silent bar
+        // Interactive dotted Waqt timeline: tap or drag on the bar to adjust Start / End / Window
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(34.dp)
+                .height(48.dp)
+                .testTag("timeline_bar_${schedule.prayerType.id}")
+                .pointerInput(schedule.prayerType.id) {
+                    val padPx = 10.dp.toPx()
+                    val handleThresholdPx = 22.dp.toPx()
+
+                    fun xToSnappedMinutes(x: Float): Int {
+                        val usable = (size.width - padPx * 2f).coerceAtLeast(1f)
+                        val frac = ((x - padPx) / usable).coerceIn(0f, 1f)
+                        val rawMin = frac * latestSpan
+                        return ((rawMin / 5f).roundToInt() * 5).coerceIn(0, latestSpan)
+                    }
+
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val usable = (size.width - padPx * 2f).coerceAtLeast(1f)
+                        val curDelay = latestDelay
+                        val curDuration = latestDuration
+                        val curEnd = curDelay + curDuration
+
+                        val curStartX = padPx + usable * (curDelay.toFloat() / latestSpan.toFloat())
+                        val curEndX = padPx + usable * (curEnd.toFloat() / latestSpan.toFloat())
+                        val downX = down.position.x
+
+                        val distStart = abs(downX - curStartX)
+                        val distEnd = abs(downX - curEndX)
+
+                        val dragTarget = when {
+                            distStart <= handleThresholdPx && distStart <= distEnd -> TimelineDragTarget.START
+                            distEnd <= handleThresholdPx && distEnd < distStart -> TimelineDragTarget.END
+                            downX > curStartX + handleThresholdPx && downX < curEndX - handleThresholdPx ->
+                                TimelineDragTarget.MOVE_WINDOW
+                            distStart <= distEnd -> TimelineDragTarget.START
+                            else -> TimelineDragTarget.END
+                        }
+
+                        val anchorMinute = xToSnappedMinutes(downX)
+                        val anchorDelay = curDelay
+                        val anchorDuration = curDuration
+
+                        fun applyPosition(posX: Float, target: TimelineDragTarget) {
+                            val targetMin = xToSnappedMinutes(posX)
+                            when (target) {
+                                TimelineDragTarget.START -> {
+                                    val fixedEnd = anchorDelay + anchorDuration
+                                    val newDelay = targetMin.coerceIn(0, (fixedEnd - 5).coerceAtLeast(0))
+                                    val newDuration = (fixedEnd - newDelay).coerceAtLeast(5)
+                                    commitRange(newDelay, newDuration)
+                                }
+                                TimelineDragTarget.END -> {
+                                    val newEnd = targetMin.coerceIn(anchorDelay + 5, latestSpan)
+                                    val newDuration = (newEnd - anchorDelay).coerceAtLeast(5)
+                                    commitRange(anchorDelay, newDuration)
+                                }
+                                TimelineDragTarget.MOVE_WINDOW -> {
+                                    val delta = targetMin - anchorMinute
+                                    val maxDelay = (latestSpan - anchorDuration).coerceAtLeast(0)
+                                    val newDelay = (anchorDelay + delta).coerceIn(0, maxDelay)
+                                    commitRange(newDelay, anchorDuration)
+                                }
+                            }
+                        }
+
+                        val dragStart = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ ->
+                            change.consume()
+                        }
+
+                        if (dragStart != null) {
+                            applyPosition(dragStart.position.x, dragTarget)
+                            horizontalDrag(dragStart.id) { change ->
+                                change.consume()
+                                applyPosition(change.position.x, dragTarget)
+                            }
+                        } else {
+                            // Tap without dragging: move the closer edge (Start or End) to tapped point
+                            val lastChange = currentEvent.changes.firstOrNull { it.id == down.id }
+                            val tapUp = lastChange != null && !lastChange.pressed &&
+                                abs(lastChange.position.y - down.position.y) < viewConfiguration.touchSlop
+                            if (tapUp) {
+                                val tapTarget = if (distStart <= distEnd) {
+                                    TimelineDragTarget.START
+                                } else {
+                                    TimelineDragTarget.END
+                                }
+                                applyPosition(downX, tapTarget)
+                            }
+                        }
+                    }
+                }
         ) {
             val w = size.width
             val h = size.height
             val cy = h / 2f
-            val padX = 8.dp.toPx()
+            val padX = 10.dp.toPx()
             val usableW = (w - padX * 2f).coerceAtLeast(1f)
 
             val startX = padX + usableW * startFraction
@@ -226,25 +342,36 @@ fun SilentWindowRangeControl(
                 }
             }
 
-            // Vertical start & end boundary lines
-            val barHalfH = 14.dp.toPx()
+            // Vertical start & end boundary bars + subtle circular touch handles
+            val barHalfH = 15.dp.toPx()
             drawLine(
                 color = activeColor,
                 start = Offset(startX, cy - barHalfH),
                 end = Offset(startX, cy + barHalfH),
-                strokeWidth = 3.dp.toPx(),
+                strokeWidth = 3.2.dp.toPx(),
                 cap = StrokeCap.Round
             )
+            drawCircle(
+                color = activeColor,
+                radius = 4.5.dp.toPx(),
+                center = Offset(startX, cy - barHalfH)
+            )
+
             drawLine(
                 color = activeColor,
                 start = Offset(endX, cy - barHalfH),
                 end = Offset(endX, cy + barHalfH),
-                strokeWidth = 3.dp.toPx(),
+                strokeWidth = 3.2.dp.toPx(),
                 cap = StrokeCap.Round
+            )
+            drawCircle(
+                color = activeColor,
+                radius = 4.5.dp.toPx(),
+                center = Offset(endX, cy - barHalfH)
             )
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
         // - Start + and - End + pill steppers
         Row(
