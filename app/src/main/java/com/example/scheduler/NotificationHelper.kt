@@ -16,7 +16,7 @@ import com.example.R
 
 object NotificationHelper {
 
-    const val CHANNEL_ID = "prayer_silent_channel"
+    const val CHANNEL_ID = "silent_salah_channel"
     private const val NOTIF_ID_SILENT_STATUS = 1001
     private const val NOTIF_ID_RESTORED = 1002
 
@@ -49,6 +49,10 @@ object NotificationHelper {
         }
     }
 
+    fun cancelSilencedNotification(context: Context) {
+        NotificationManagerCompat.from(context).cancel(NOTIF_ID_SILENT_STATUS)
+    }
+
     fun showSilencedNotification(
         context: Context,
         prayerName: String,
@@ -69,14 +73,14 @@ object NotificationHelper {
         )
 
         val title = if (isBengali) {
-            "$prayerName নামাজ — মোবাইল সাইলেন্ট"
+            "$prayerName — মোবাইল সাইলেন্ট"
         } else {
-            "$prayerName Prayer — Phone Silenced"
+            "$prayerName — Phone Silenced"
         }
         val body = if (isBengali) {
-            "$endTimeFormatted টায় স্বয়ংক্রিয়ভাবে রিংটোন পুনরায় চালু হবে।"
+            "$endTimeFormatted এ স্বয়ংক্রিয়ভাবে রিংটোন চালু হবে।"
         } else {
-            "Ringtone will automatically restore at $endTimeFormatted."
+            "Ringtone will restore automatically at $endTimeFormatted."
         }
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
@@ -97,7 +101,7 @@ object NotificationHelper {
         prayerName: String,
         isBengali: Boolean
     ) {
-        NotificationManagerCompat.from(context).cancel(NOTIF_ID_SILENT_STATUS)
+        cancelSilencedNotification(context)
         if (!canPostNotifications(context)) return
         ensureChannel(context)
 
@@ -112,21 +116,20 @@ object NotificationHelper {
         )
 
         val title = if (isBengali) {
-            "$prayerName শেষ — রিংটোন চালু হয়েছে"
+            "$prayerName শেষ — রিংটোন চালু"
         } else {
             "$prayerName Ended — Ringtone Restored"
         }
         val body = if (isBengali) {
-            "আপনার মোবাইলের রিংটোন স্বয়ংক্রিয়ভাবে পুনরায় চালু করা হয়েছে।"
+            "রিংটোন স্বয়ংক্রিয়ভাবে পুনরায় চালু হয়েছে।"
         } else {
-            "Your phone ringtone has been restored automatically."
+            "Your ringtone has been restored automatically."
         }
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle(title)
             .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)

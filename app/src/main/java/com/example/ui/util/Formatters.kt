@@ -3,8 +3,6 @@ package com.example.ui.util
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.TimeZone
-import kotlin.math.roundToInt
 
 object Formatters {
 
@@ -23,33 +21,27 @@ object Formatters {
         return sb.toString()
     }
 
-    fun formatTime(
-        millis: Long,
-        isBengali: Boolean,
-        timeZoneId: String = "Asia/Dhaka"
-    ): String {
-        val sdf = SimpleDateFormat("hh:mm a", Locale.US).apply {
-            timeZone = TimeZone.getTimeZone(timeZoneId)
+    fun formatHourMinute(hour24: Int, minute: Int, isBengali: Boolean): String {
+        val h24 = hour24.coerceIn(0, 23)
+        val m = minute.coerceIn(0, 59)
+        val isPm = h24 >= 12
+        val h12 = when {
+            h24 == 0 -> 12
+            h24 > 12 -> h24 - 12
+            else -> h24
         }
-        val raw = sdf.format(Date(millis))
+        val raw = String.format(Locale.US, "%02d:%02d", h12, m)
         return if (isBengali) {
-            val replaced = raw
-                .replace("AM", "পূর্বাহ্ণ")
-                .replace("PM", "অপরাহ্ণ")
-            localizeDigits(replaced, true)
+            val suffix = if (isPm) "PM" else "AM"
+            "${localizeDigits(raw, true)} $suffix"
         } else {
-            raw
+            val suffix = if (isPm) "PM" else "AM"
+            "$raw $suffix"
         }
     }
 
-    fun formatShortTime(
-        millis: Long,
-        isBengali: Boolean,
-        timeZoneId: String = "Asia/Dhaka"
-    ): String {
-        val sdf = SimpleDateFormat("hh:mm", Locale.US).apply {
-            timeZone = TimeZone.getTimeZone(timeZoneId)
-        }
+    fun formatTimeMillis(millis: Long, isBengali: Boolean): String {
+        val sdf = SimpleDateFormat("hh:mm a", Locale.US)
         val raw = sdf.format(Date(millis))
         return localizeDigits(raw, isBengali)
     }
@@ -59,51 +51,26 @@ object Formatters {
         val hours = totalSec / 3600
         val minutes = (totalSec % 3600) / 60
         val seconds = totalSec % 60
-        val raw = if (hours > 0) {
-            String.format(Locale.US, "%02d:%02d:%02d", hours, minutes, seconds)
-        } else {
-            String.format(Locale.US, "%02d:%02d", minutes, seconds)
-        }
+        val raw = String.format(Locale.US, "%02d:%02d:%02d", hours, minutes, seconds)
         return localizeDigits(raw, isBengali)
     }
 
-    fun formatDurationHoursMinutes(totalMinutes: Int, isBengali: Boolean): String {
-        val safeMins = totalMinutes.coerceAtLeast(0)
-        val h = safeMins / 60
-        val m = safeMins % 60
+    fun formatDuration(totalMinutes: Int, isBengali: Boolean): String {
+        val safe = totalMinutes.coerceAtLeast(1)
+        val h = safe / 60
+        val m = safe % 60
         return if (isBengali) {
-            val hStr = localizeDigits(h.toString(), true)
-            val mStr = localizeDigits(m.toString().padStart(2, '0'), true)
-            "$hStr ঘ $mStr মি"
+            when {
+                h == 0 -> "${localizeDigits(m.toString(), true)} মি"
+                m == 0 -> "${localizeDigits(h.toString(), true)} ঘ"
+                else -> "${localizeDigits(h.toString(), true)} ঘ ${localizeDigits(m.toString(), true)} মি"
+            }
         } else {
-            val mStr = m.toString().padStart(2, '0')
-            "${h}h ${mStr}m"
+            when {
+                h == 0 -> "${m}m"
+                m == 0 -> "${h}h"
+                else -> "${h}h ${m}m"
+            }
         }
-    }
-
-    fun formatDistance(meters: Double, isBengali: Boolean): String {
-        return if (meters < 1000.0) {
-            val m = meters.roundToInt()
-            if (isBengali) "${localizeDigits(m.toString(), true)} মিটার" else "$m m"
-        } else {
-            val km = String.format(Locale.US, "%.1f", meters / 1000.0)
-            if (isBengali) "${localizeDigits(km, true)} কিমি" else "$km km"
-        }
-    }
-
-    fun formatWalkingMinutes(meters: Double, isBengali: Boolean): String {
-        val mins = (meters / 75.0).roundToInt().coerceAtLeast(1)
-        return if (isBengali) {
-            "~${localizeDigits(mins.toString(), true)} মিনিট হাঁটা"
-        } else {
-            "~$mins min walk"
-        }
-    }
-
-    fun formatCardinalDirection(bearingDeg: Double, isBengali: Boolean): String {
-        val dirsBn = listOf("উত্তর", "উত্তর-পূর্ব", "পূর্ব", "দক্ষিণ-পূর্ব", "দক্ষিণ", "দক্ষিণ-পশ্চিম", "পশ্চিম", "উত্তর-পশ্চিম")
-        val dirsEn = listOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
-        val idx = (((bearingDeg + 22.5) % 360.0) / 45.0).toInt().coerceIn(0, 7)
-        return if (isBengali) dirsBn[idx] else dirsEn[idx]
     }
 }

@@ -19,3 +19,11 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+-keepclassmembers class * extends androidx.lifecycle.AndroidViewModel {
+    public <init>(android.app.Application);
+}
+-keep class com.example.scheduler.PrayerSilenceReceiver { *; }
+-keep class com.example.scheduler.BootRescheduleReceiver { *; }
+-keep class com.example.domain.model.** { *; }
+
