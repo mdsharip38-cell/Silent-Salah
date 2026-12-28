@@ -235,7 +235,7 @@ fun SettingsSheet(
 
             SheetPermissionRow(
                 iconRes = R.drawable.ic_do_not_disturb_on,
-                title = if (isBn) "Do Not Disturb অ্যাক্সেস" else "Do Not Disturb Access",
+                title = if (isBn) "সাইলেন্ট মোড অনুমতি" else "Silent Mode Access",
                 granted = uiState.hasDndAccess,
                 isBengali = isBn,
                 testTag = "perm_dnd_button",

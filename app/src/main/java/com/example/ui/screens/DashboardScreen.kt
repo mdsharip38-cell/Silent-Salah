@@ -251,7 +251,7 @@ private fun PermissionWarningCard(
 
             if (!hasDndAccess) {
                 PermissionRowItem(
-                    text = if (isBengali) "Do Not Disturb (সাইলেন্ট ও রিংটোন রিস্টোর)" else "Do Not Disturb access",
+                    text = if (isBengali) "সাইলেন্ট মোড অনুমতি (শুধু রিংটোন সাইলেন্ট)" else "Silent mode access (Notification Policy)",
                     buttonLabel = if (isBengali) "চালু" else "Allow",
                     testTag = "banner_dnd_button",
                     onClick = onOpenDndSettings

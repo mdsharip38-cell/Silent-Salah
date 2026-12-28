@@ -223,9 +223,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(
                     statusSnackbar = if (isBn) {
-                        "সাইলেন্ট করতে Do Not Disturb অনুমতি দিন।"
+                        "সাইলেন্ট করতে সাইলেন্ট মোড অনুমতি দিন।"
                     } else {
-                        "Grant Do Not Disturb access first."
+                        "Grant silent mode access first."
                     }
                 )
             }
@@ -243,9 +243,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         val msg = when (result) {
             RingerSwitchResult.FallbackToVibrateNoDnd -> if (isBn) {
-                "DND না থাকায় ভাইব্রেট হয়েছে — $durationSeconds সেকেন্ড পর রিংটোন ফিরবে।"
+                "অনুমতি না থাকায় ভাইব্রেট হয়েছে — $durationSeconds সেকেন্ড পর রিংটোন ফিরবে।"
             } else {
-                "Vibrate mode on (grant DND for Silent) — restores in ${durationSeconds}s."
+                "Vibrate mode on (allow silent access for Silent) — restores in ${durationSeconds}s."
             }
             else -> if (isBn) {
                 "সাইলেন্ট চালু হয়েছে — $durationSeconds সেকেন্ড পর রিংটোন চালু হবে।"

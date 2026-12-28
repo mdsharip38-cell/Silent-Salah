@@ -52,15 +52,8 @@ object RingerController {
             when (target) {
                 SilentModeTarget.SILENT -> {
                     if (hasDndAccess(context)) {
-                        // First ensure normal filter so ringerMode change takes effect cleanly
-                        if (nm.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_NONE) {
-                            nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALARMS)
-                        }
+                        // Only switch ringer mode to SILENT — do NOT activate DND interruption filter
                         am.ringerMode = AudioManager.RINGER_MODE_SILENT
-                        // Some OEM ROMs ignore RINGER_MODE_SILENT unless DND filter is also applied
-                        if (am.ringerMode == AudioManager.RINGER_MODE_NORMAL) {
-                            nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALARMS)
-                        }
                         RingerSwitchResult.Success
                     } else {
                         am.ringerMode = AudioManager.RINGER_MODE_VIBRATE
@@ -73,7 +66,7 @@ object RingerController {
                 }
             }
         } catch (se: SecurityException) {
-            RingerSwitchResult.Failed(se.message ?: "DND permission required")
+            RingerSwitchResult.Failed(se.message ?: "Notification policy permission required")
         } catch (e: Exception) {
             RingerSwitchResult.Failed(e.message ?: "Failed to change ringer mode")
         }
@@ -89,22 +82,6 @@ object RingerController {
         val state = settingsRepo.getActiveSilentState()
 
         return try {
-            // CRITICAL: Always clear DND interruption filter FIRST on Android 12+ so ringerMode un-mutes reliably
-            if (hasDndAccess(context)) {
-                val desiredFilter = if (forceNormal ||
-                    state.prevInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_UNKNOWN ||
-                    state.prevInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_NONE ||
-                    state.prevInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALARMS
-                ) {
-                    NotificationManager.INTERRUPTION_FILTER_ALL
-                } else {
-                    state.prevInterruptionFilter
-                }
-                if (nm.currentInterruptionFilter != desiredFilter) {
-                    nm.setInterruptionFilter(desiredFilter)
-                }
-            }
-
             val targetMode = if (forceNormal) {
                 AudioManager.RINGER_MODE_NORMAL
             } else {
@@ -115,6 +92,16 @@ object RingerController {
             }
 
             am.ringerMode = targetMode
+
+            // Safety fallback only if OS internally coupled RINGER_MODE_SILENT with DND and refused to unmute
+            if (am.ringerMode != targetMode &&
+                hasDndAccess(context) &&
+                (forceNormal || state.prevInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL) &&
+                nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
+            ) {
+                nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
+                am.ringerMode = targetMode
+            }
 
             if (targetMode == AudioManager.RINGER_MODE_NORMAL) {
                 val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_RING)
